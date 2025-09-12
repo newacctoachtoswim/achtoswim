@@ -311,31 +311,27 @@ def loop_through_onus_data_create_swim_file_and_stage_holds(script_data: ScriptD
             # Convert amount from cents to dollars
             amount = f"{(data[3] * 0.01):.2f}"
             
+            # Always create SWIM lines for both report-only and normal mode
+            script_data.swim_file_info['glDrAmt'] += data[3]  # Add to GL debit amount
+            swim_line = create_swim_line(script_data, data)
+            script_data.swm_lines.append(swim_line)
+            script_data.swim_file_info['swimCt'] += 1
+            
             # Only insert holds if not in report-only mode
             if not is_report_only(script_data.apwx):
-                if insert_ach_hold(script_data, {
+                if not insert_ach_hold(script_data, {
                     'acctnbr': data[1],    # Account number from position 13-29
                     'amount': amount,      # Amount converted to dollars
                     'tracenbr': data[4]    # Trace number from position 79-94
                 }):
-                    script_data.swim_file_info['glDrAmt'] += data[3]  # Add to GL debit amount
-                    swim_line = create_swim_line(script_data, data)
-                    script_data.swm_lines.append(swim_line)
-                    script_data.swim_file_info['swimCt'] += 1
-                else:
                     print(f"Could not stage hold for account: {data[1]}")
             else:
-                # In report-only mode, still create SWIM lines for reporting
-                script_data.swim_file_info['glDrAmt'] += data[3]
-                swim_line = create_swim_line(script_data, data)
-                script_data.swm_lines.append(swim_line)
-                script_data.swim_file_info['swimCt'] += 1
                 print(f"Report-only mode: Would stage hold for account {data[1]} amount ${amount}")
         
         offset_gl(script_data)
         script_data.swm_lines.append(script_data.gl_cr_line)
         
-        # Write SWIM file
+        # Write SWIM file (generated in both report-only and normal mode)
         with open(script_data.apwx.args.OUTPUT_SWIM_FILE_FULLPATH, 'w') as f:
             f.write('\n'.join(script_data.swm_lines) + '\n')
         
@@ -559,7 +555,7 @@ def get_swim_file_info(script_data: ScriptData) -> bool:
         'swimCt': 0,
         'extPmtCt': 0,
         'rptFmt': "%-25s%-30s%-15s%-15s%-25s%-100s",
-        'swimFmt': '{:>17s}{:<4s}{:>010d}{:>06s}{:>8s}{:<45s}{:>15s}{:>10s}{:>4s}{:>4s}{:<4s}{:<4s}{:<4s}{:>10s}{:<4s}{:<4s}{:1s}',
+        'swimFmt': '{:0>17s}{:<4s}{:>010d}{:>06s}{:>8s}{:<45s}{:>15s}{:>10s}{:>4s}{:>4s}{:<4s}{:<4s}{:<4s}{:>10s}{:<4s}{:<4s}{:1s}',
         'glDrAmt': 0,
         'glCrAmt': 0,
         'extPmtAmt': 0,

@@ -1,0 +1,8 @@
+insert_ach_hold: |
+  INSERT INTO olbachholdstaging 
+  (acctnbr, amount, transdate, appliedyn, reason, reasontype, holddate, tracenbr, acctholdcd)
+  VALUES (:acctnbr, :amount, SYSDATE, 'N', :reason, :reasontype, 
+         TO_DATE(:holddate, 'DD-MM-YY HH24:MI'), :tracenbr, :acctholdcd)
+
+get_hold_biz_date: |
+  SELECT TO_CHAR(osiupdate.FUNC_ADD_BUS_DAYS(SYSDATE, :days), 'DD-MM-YY') FROM dual
