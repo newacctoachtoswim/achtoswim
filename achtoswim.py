@@ -267,6 +267,13 @@ def parse_ach_file(script_data: ScriptData) -> bool:
                         rtnbr, acctnbr, ach_tc, amt, trace_nbr, sequence_nbr, has_addenda = parse_ach_detail_record(line)
                         is_onus = sequence_nbr
                         onus_data = [rtnbr, acctnbr, ach_tc, amt, trace_nbr, line]
+                        
+                        # If this transaction has no addenda (addenda indicator = '0'), 
+                        # add it directly to all_onus_data for SWIM processing
+                        if has_addenda == '0':
+                            script_data.all_onus_data.append(onus_data[:])
+                            onus_data = []
+                            is_onus = 0
                         continue
                     else:
                         current_batch.append(line)
