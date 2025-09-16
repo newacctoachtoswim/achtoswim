@@ -267,6 +267,18 @@ def parse_ach_file(script_data: ScriptData) -> bool:
                         rtnbr, acctnbr, ach_tc, amt, trace_nbr, sequence_nbr, has_addenda = parse_ach_detail_record(line)
                         is_onus = sequence_nbr
                         onus_data = [rtnbr, acctnbr, ach_tc, amt, trace_nbr, line]
+                        
+                        if is_debug_mode(script_data.apwx):
+                            print(f"Found on-us transaction: TC={ach_tc}, Amt={amt}, Addenda={has_addenda}")
+                        
+                        # If this transaction has no addenda (addenda indicator = '0'), 
+                        # add it directly to all_onus_data for SWIM processing
+                        if has_addenda == '0':
+                            script_data.all_onus_data.append(onus_data[:])
+                            if is_debug_mode(script_data.apwx):
+                                print(f"Added on-us transaction to SWIM data: {onus_data}")
+                            onus_data = []
+                            is_onus = 0
                         continue
                     else:
                         current_batch.append(line)
@@ -378,8 +390,14 @@ def create_swim_line(script_data: ScriptData, data: List[Any]) -> str:
     amt = data[3]  # Amount in cents from ACH record position 30-39
     
     # Get transaction code mapping from SWIM file info
-    osi_tc = script_data.swim_file_info['achToDnaTc'][data[2]]['osiTC']  # data[2] = transaction code
-    desc = script_data.swim_file_info['achToDnaTc'][data[2]]['desc']
+    ach_tc = data[2]  # transaction code
+    if ach_tc not in script_data.swim_file_info['achToDnaTc']:
+        print(f"Warning: Unknown transaction code {ach_tc}, using default mapping")
+        osi_tc = 'DEPD'  # Default to deposit
+        desc = f'ACH Transaction {ach_tc}'
+    else:
+        osi_tc = script_data.swim_file_info['achToDnaTc'][ach_tc]['osiTC']
+        desc = script_data.swim_file_info['achToDnaTc'][ach_tc]['desc']
     
     # Format SWIM line using the format string from swim_file_info
     line = script_data.swim_file_info['swimFmt'].format(
@@ -443,9 +461,9 @@ def rebuild_batch(script_data: ScriptData, batch_data: List[str], control_nbr: i
             entry_hash_total += int(rtnbr_no_checksum)
             
             # Check transaction code to determine if credit or debit
-            if ach_tc.endswith('2'):  # Credit transactions (22, 32, etc.)
+            if ach_tc in ['22', '32', '23', '33']:  # Credit transactions
                 credit_total += amt
-            elif ach_tc.endswith('7'):  # Debit transactions (27, 37, etc.)
+            elif ach_tc in ['27', '37', '28', '38']:  # Debit transactions
                 debit_total += amt
                 
         total_record_cnt += 1
@@ -466,7 +484,14 @@ def rebuild_batch(script_data: ScriptData, batch_data: List[str], control_nbr: i
     script_data.total_record_cnt += total_record_cnt
     
     # Build batch control record (Record Type Code 8)
+    # Ensure proper padding to 94 characters total
     batch_control_footer = f"8{service_class_code}{total_record_cnt:06d}{int(entry_hash):010d}{debit_total:012d}{credit_total:012d}{company_id}{message_auth_cd}{reserved}{odfi}{new_number}"
+    
+    # Pad to exactly 94 characters if needed
+    if len(batch_control_footer) < 94:
+        batch_control_footer = batch_control_footer.ljust(94)
+    elif len(batch_control_footer) > 94:
+        batch_control_footer = batch_control_footer[:94]
     
     new_batch.append(batch_control_footer)
     return new_batch
@@ -485,13 +510,19 @@ def rebuild_file(script_data: ScriptData) -> List[str]:
     # Process each batch
     for batch_data in ach_data:
         batch_cnt += 1
+        if is_debug_mode(script_data.apwx):
+            print(f"Processing batch {batch_cnt} with {len(batch_data)} records")
         batch_file = rebuild_batch(script_data, batch_data, batch_cnt)
         
         if not batch_file:
             batch_cnt -= 1
+            if is_debug_mode(script_data.apwx):
+                print(f"Batch {batch_cnt + 1} was empty, skipping")
             continue
             
         new_ach_file.extend(batch_file)
+        if is_debug_mode(script_data.apwx):
+            print(f"Added batch {batch_cnt} with {len(batch_file)} records to output file")
     
     # Calculate final totals for file control record
     entry_hash = str(script_data.entry_hash_cnt)[-10:]  # Rightmost 10 digits
@@ -565,7 +596,13 @@ def get_swim_file_info(script_data: ScriptData) -> bool:
         'extPmtAmt': 0,
         'achToDnaTc': {
             '22': {'desc': 'OAO External Transfer', 'osiTC': 'DEPD'},  # Checking Credit
+            '23': {'desc': 'OAO External Transfer', 'osiTC': 'DEPD'},  # Checking Credit
             '32': {'desc': 'OAO External Transfer', 'osiTC': 'DEPD'},  # Savings Credit
+            '33': {'desc': 'OAO External Transfer', 'osiTC': 'DEPD'},  # Savings Credit
+            '27': {'desc': 'OAO External Transfer', 'osiTC': 'WITD'},  # Checking Debit
+            '28': {'desc': 'OAO External Transfer', 'osiTC': 'WITD'},  # Checking Debit
+            '37': {'desc': 'OAO External Transfer', 'osiTC': 'WITD'},  # Savings Debit
+            '38': {'desc': 'OAO External Transfer', 'osiTC': 'WITD'},  # Savings Debit
         }
     }
     return True
